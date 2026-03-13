@@ -1,13 +1,11 @@
-import { Router } from "express";
-import userController from "../controllers/user.controller";
-import authMiddleware from "../middlewares/auth.middleware";
+import { Router } from 'express';
+import * as userController from '../controllers/user.controller';
 
-const userRoutes = Router();
-userRoutes.post("/user", userController.add);
-userRoutes.post("/user/address", authMiddleware, userController.addAddress);
-userRoutes.get("/user", userController.get);
-userRoutes.get("/user/:id", userController.find);
-userRoutes.put("/user", authMiddleware, userController.update);
-userRoutes.delete("/user/:id", userController.delete);
+const router = Router();
 
-export { userRoutes };
+router.post('/users', userController.createUser);
+router.get('/users/profile', userController.getUserProfile);
+router.put('/users/profile', userController.updateUserProfile);
+router.delete('/users/profile', userController.deleteUserAccount);
+
+export default router;

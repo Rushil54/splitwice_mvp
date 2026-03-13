@@ -1,13 +1,11 @@
-require('dotenv/config');
+import dotenv from 'dotenv';
+dotenv.config();
 
-module.exports = {
-  dialect: process.env.DB_DIALECT,
-  host: process.env.DB_HOST,
-  username: process.env.DB_USER,
-  password: process.env.DB_PASS,
-  database: process.env.DB_NAME,
-  define: {
-    timestamps: true
-  },
+export default {
+  dialect: process.env.DB_DIALECT || 'postgres',
+  host: process.env.DB_HOST || 'localhost',
+  username: process.env.DB_USER || 'postgres',
+  password: process.env.DB_PASS || 'postgres', 
+  database: process.env.DB_NAME || 'splitwise_mvp',
+  logging: false, 
 };
-

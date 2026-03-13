@@ -1,43 +1,25 @@
-import Sequelize, { Model } from "sequelize";
-import bcrypt from "bcryptjs";
+import Sequelize, { Model } from 'sequelize';
 
 class User extends Model {
   static init(sequelize) {
-    super.init(
-      {
-        name: Sequelize.STRING,
-        email: Sequelize.STRING,
-        password: Sequelize.VIRTUAL, //When it is VIRTUAL it does not exist in the database
-        password_hash: Sequelize.STRING,
-      },
-      {
-        sequelize,
-        timestamps: true, //If it's false do not add the attributes (updatedAt, createdAt).
-        //paranoid: true, //If it's true, it does not allow deleting from the bank, but inserts column deletedAt. Timestamps need be true.
-        //underscored: true, //If it's true, does not add camelcase for automatically generated attributes, so if we define updatedAt it will be created as updated_at.
-        //freezeTableName: false, //If it's false, it will use the table name in the plural. Ex: Users
-        //tableName: 'Users' //Define table name
-      }
-    );
-
-    this.addHook("beforeSave", async (user) => {
-      if (user.password) {
-        user.password_hash = await bcrypt.hash(user.password, 8);
-      }
+    super.init({
+      id: { type: Sequelize.INTEGER, primaryKey: true, autoIncrement: true },
+      email: { type: Sequelize.STRING, unique: true, allowNull: false, validate: { isEmail: true } },
+      password: { type: Sequelize.STRING, allowNull: false },
+      default_currency: { type: Sequelize.STRING, defaultValue: 'INR' }
+    }, {
+      sequelize,
+      tableName: 'users',
+      timestamps: true
     });
-
     return this;
   }
 
   static associate(models) {
-    this.belongsToMany(models.Address, {
-      through: "UserAddress",
-      foreignKey: "userId",
-    });
-  }
-
-  checkPassword(password) {
-    return bcrypt.compare(password, this.password_hash);
+    this.hasMany(models.Expense, { foreignKey: 'creator_id' });
+    this.hasMany(models.ExpenseSplit, { foreignKey: 'user_id' });
+    this.hasMany(models.Balance, { foreignKey: 'lender_id', as: 'LenderBalances' });
+    this.hasMany(models.Balance, { foreignKey: 'borrower_id', as: 'BorrowerBalances' });
   }
 }
 

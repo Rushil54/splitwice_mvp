@@ -1,157 +1,102 @@
-import * as Yup from "yup";
-import Address from "../models/Address";
-import User from "../models/User";
-import {
-  BadRequestError,
-  UnauthorizedError,
-  ValidationError,
-} from "../utils/ApiError";
+import User from '../models/User';
+import bcrypt from 'bcryptjs';
 
-//Yup is a JavaScript schema builder for value parsing and validation.
+export const createUser = async (req, res) => {
+  try {
+    const { email, password, default_currency } = req.body;
 
-let userController = {
-  add: async (req, res, next) => {
-    try {
-      const schema = Yup.object().shape({
-        name: Yup.string().required(),
-        email: Yup.string().email().required(),
-        password: Yup.string().required().min(6),
+    // 1. Basic input validation
+    if (!email || !password) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'Email and password are required.' 
       });
-
-      if (!(await schema.isValid(req.body))) throw new ValidationError();
-
-      const { email } = req.body;
-
-      const userExists = await User.findOne({
-        where: { email },
-      });
-
-      if (userExists) throw new BadRequestError();
-
-      const user = await User.create(req.body);
-
-      return res.status(200).json(user);
-    } catch (error) {
-      next(error);
     }
-  },
 
-  addAddress: async (req, res, next) => {
-    try {
-      const { body, userId } = req;
+    // 2. Hash the password for security
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
-      const schema = Yup.object().shape({
-        city: Yup.string().required(),
-        state: Yup.string().required(),
-        neighborhood: Yup.string().required(),
-        country: Yup.string().required(),
-      });
+    // 3. Save the user to the database
+    const user = await User.create({
+      email,
+      password: hashedPassword,
+      default_currency: default_currency || 'INR' // Defaults to INR if not provided
+    });
 
-      if (!(await schema.isValid(body.address))) throw new ValidationError();
-
-      const user = await User.findByPk(userId);
-
-      let address = await Address.findOne({
-        where: { ...body.address },
-      });
-
-      if (!address) {
-        address = await Address.create(body.address);
+    // 4. Return success
+    res.status(201).json({
+      success: true,
+      message: 'User created successfully',
+      user: {
+        id: user.id,
+        email: user.email,
+        default_currency: user.default_currency
       }
+    });
 
-      await user.addAddress(address);
-
-      return res.status(200).json(user);
-    } catch (error) {
-      next(error);
-    }
-  },
-
-  get: async (req, res, next) => {
-    try {
-      const users = await User.findAll();
-
-      return res.status(200).json(users);
-    } catch (error) {
-      next(error);
-    }
-  },
-
-  find: async (req, res, next) => {
-    try {
-      const { id } = req.params;
-      const user = await User.findByPk(id);
-
-      if (!user) throw new BadRequestError();
-
-      return res.status(200).json(user);
-    } catch (error) {
-      next(error);
-    }
-  },
-
-  update: async (req, res, next) => {
-    try {
-      const schema = Yup.object().shape({
-        name: Yup.string(),
-        email: Yup.string().email(),
-        oldPassword: Yup.string().min(6),
-        password: Yup.string()
-          .min(6)
-          .when("oldPassword", (oldPassword, field) => {
-            if (oldPassword) {
-              return field.required();
-            } else {
-              return field;
-            }
-          }),
-        confirmPassword: Yup.string().when("password", (password, field) => {
-          if (password) {
-            return field.required().oneOf([Yup.ref("password")]);
-          } else {
-            return field;
-          }
-        }),
+  } catch (error) {
+    // Catch if they try to register an email that already exists
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'A user with this email already exists.' 
       });
-
-      if (!(await schema.isValid(req.body))) throw new ValidationError();
-
-      const { email, oldPassword } = req.body;
-
-      const user = await User.findByPk(req.userId);
-
-      if (email) {
-        const userExists = await User.findOne({
-          where: { email },
-        });
-
-        if (userExists) throw new BadRequestError();
-      }
-
-      if (oldPassword && !(await user.checkPassword(oldPassword)))
-        throw new UnauthorizedError();
-
-      const newUser = await user.update(req.body);
-
-      return res.status(200).json(newUser);
-    } catch (error) {
-      next(error);
     }
-  },
-
-  delete: async (req, res, next) => {
-    try {
-      const { id } = req.params;
-      const user = await User.findByPk(id);
-      if (!user) throw new BadRequestError();
-
-      user.destroy();
-
-      return res.status(200).json({ msg: "Deleted" });
-    } catch (error) {
-      next(error);
-    }
-  },
+    
+    // Catch any other server errors
+    console.error(error);
+    res.status(500).json({ success: false, error: 'Internal server error' });
+  }
 };
 
-export default userController;
+
+export const getUserProfile = async (req, res) => {
+  try {
+    const userId = req.headers['user-id'];
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const user = await User.findByPk(userId, { attributes: ['id', 'email', 'default_currency', 'createdAt'] });
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    res.status(200).json({ success: true, user });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const updateUserProfile = async (req, res) => {
+  try {
+    const userId = req.headers['user-id'];
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const { email, default_currency } = req.body;
+    
+    // Find the user and update their details
+    const user = await User.findByPk(userId);
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    if (email) user.email = email;
+    if (default_currency) user.default_currency = default_currency;
+    
+    await user.save();
+
+    res.status(200).json({ success: true, message: 'Profile updated', user: { id: user.id, email: user.email, default_currency: user.default_currency } });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+export const deleteUserAccount = async (req, res) => {
+  try {
+    const userId = req.headers['user-id'];
+    if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const deleted = await User.destroy({ where: { id: userId } });
+    if (!deleted) return res.status(404).json({ success: false, message: 'User not found' });
+
+    res.status(200).json({ success: true, message: 'Account deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
